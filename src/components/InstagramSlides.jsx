@@ -2453,7 +2453,7 @@ ${slideText}`;
               <p className="text-sm mb-4" style={{ color: '#8a8880' }}>
                 Publishes this piece (text, colors, font, and inserted photos) to davebalter.com.
                 Uses the <span className="font-medium">Piece Title</span> above for the title and URL.
-                {publishSlug && <span className="block mt-1 text-amber-600">Editing <span className="font-medium">{publishSlug}</span> — publishing will update that story (same URL).{' '}<button onClick={() => setPublishSlug('')} className="underline">publish as a new story instead</button></span>}
+                {publishSlug && <span className="block mt-1 text-amber-600">Editing <span className="font-medium">{publishSlug}</span> — publishing will update that story (same URL).{' '}<button onClick={() => { setPublishSlug(''); setStoryFolder(''); }} className="underline">publish as a new story instead</button></span>}
               </p>
               <div className="flex flex-wrap items-end gap-4 mb-4">
                 <div>
