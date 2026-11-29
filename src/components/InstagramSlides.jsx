@@ -5,6 +5,8 @@ import { Input } from '@/components/ui/input';
 import { Maximize2, Download, Plus, X, FileText, Linkedin, Send, Loader2, Copy, Check, ArrowUpRight, PenLine } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { jsPDF } from 'jspdf';
+import FontPicker from '@/components/FontPicker';
+import { ensureFont, isFontReady } from '@/lib/fonts';
 
 const DEFAULT_ESSAY = '';
 
@@ -737,13 +739,19 @@ ${slideText}`;
   };
 
   const fonts = [
+    'Alegreya',
     'Arial',
     'Bitter',
+    'Bodoni Moda',
+    'Bree Serif',
+    'Caprasimo',
     'Cormorant Garamond',
     'Courier New',
     'Crimson Text',
     'DM Sans',
+    'DM Serif Display',
     'EB Garamond',
+    'Fraunces',
     'Georgia',
     'Helvetica',
     'IBM Plex Mono',
@@ -755,14 +763,19 @@ ${slideText}`;
     'Lora',
     'Merriweather',
     'Montserrat',
+    'Newsreader',
     'Open Sans',
     'Palatino',
     'Playfair Display',
     'Raleway',
+    'Shrikhand',
     'Source Serif 4',
     'Space Mono',
+    'Special Elite',
     'Spectral',
+    'Syne',
     'Times New Roman',
+    'Unbounded',
     'Verdana',
   ];
 
@@ -1084,10 +1097,19 @@ ${slideText}`;
     return canvas.toDataURL('image/png');
   };
 
+  const renderGenRef = useRef(0);
   const renderAllSlides = useCallback(async () => {
+    const gen = ++renderGenRef.current;
     if (slides.length === 0) {
       setSlideImages([]);
       return;
+    }
+    // A font that loads on demand: hold the slides (and every export built from
+    // them) until its files are in, so nothing is drawn in a fallback face.
+    if (!isFontReady(styles.fontFamily)) {
+      setSlideImages([]);
+      await ensureFont(styles.fontFamily);
+      if (gen !== renderGenRef.current) return;
     }
     const contentCount = slides.length;
     const images = [];
@@ -1096,6 +1118,7 @@ ${slideText}`;
       images.push(img);
     }
     images.push(renderBlankSlide());
+    if (gen !== renderGenRef.current) return;
     setSlideImages(images);
   }, [slides, styles, showWatermark, showPageNumbers, madeWithSlides, totalPagesOverride]);
 
@@ -1236,6 +1259,7 @@ ${slideText}`;
   };
   const exportVertical = async () => {
     if (!slideImages.length) return;
+    await ensureFont(styles.fontFamily);
     setVerticalStatus('building');
     const WPM = 150, TARGET = 55;
     const order = [];
@@ -1629,15 +1653,11 @@ ${slideText}`;
         <div className="grid grid-cols-1 gap-4">
           <div>
             <label className="block text-sm mb-1">Font</label>
-            <select
+            <FontPicker
               value={styles.fontFamily}
-              onChange={e => setStyles({...styles, fontFamily: e.target.value})}
-              className="w-full p-2 border rounded"
-            >
-              {fonts.map(font => (
-                <option key={font} value={font}>{font}</option>
-              ))}
-            </select>
+              fonts={fonts}
+              onChange={font => setStyles({...styles, fontFamily: font})}
+            />
           </div>
 
           {isWatermarkRoute && (
