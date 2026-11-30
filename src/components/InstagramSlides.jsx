@@ -105,6 +105,25 @@ function draftStore(op, value) {
   });
 }
 
+// Every story gets a permanent catalog id when it's started here, written as `id:` in its
+// essay.md. Publishing refuses to overwrite a slug whose essay.md carries a different id.
+const ID_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'; // same as davebalter/scripts/catalog.mjs
+function newStoryId() {
+  const b = new Uint8Array(8);
+  crypto.getRandomValues(b);
+  return Array.from(b, x => ID_ALPHABET[x % ID_ALPHABET.length]).join('');
+}
+
+// Share of the loaded story's words still in the text (0..1). A loaded story rewritten into
+// a different one would otherwise publish over the original's slug and folder.
+function wordsKept(base, now) {
+  const words = t => new Set((t || '').toLowerCase().replace(/\{[^}]*\}|[*~>^\/]/g, ' ').match(/[a-z']{4,}/g) || []);
+  const a = words(base), b = words(now);
+  if (!a.size) return 1;
+  let n = 0; a.forEach(w => { if (b.has(w)) n++; });
+  return n / a.size;
+}
+
 // Things worth a second look before a story goes to the site and on to Substack,
 // Buttondown and LinkedIn. Flags only — the writer's text is never changed.
 function prepublishChecks({ essay, pieceTitle, publishDate, publishCategory }) {
@@ -217,6 +236,8 @@ export default function InstagramSlides() {
   // Archive: the unpublished slide-stories on Dave's Mac, served by scripts/archive-bridge.py
   // in the davebalter repo. Only reachable from his own machine, only when it's running.
   const [storyFolder, setStoryFolder] = useState('');   // archive folder this story came from (written as `folder:`)
+  const [storyId, setStoryId] = useState(newStoryId);   // permanent catalog id (written as `id:`)
+  const [baseText, setBaseText] = useState('');         // text as loaded (archive/import), to spot a rewrite into another story
   const [archiveQueue, setArchiveQueue] = useState(null); // null = bridge not reached
   const [archiveShowAll, setArchiveShowAll] = useState(false);
   const [archiveStory, setArchiveStory] = useState(null); // the loaded story's originals + photos
@@ -248,6 +269,8 @@ export default function InstagramSlides() {
         setPublishEngagement(d.publishEngagement || '');
         setPublishSlug(d.publishSlug || '');
         setStoryFolder(d.storyFolder || '');
+        setStoryId(d.storyId || newStoryId());
+        setBaseText(d.baseText || '');
         setDraftRestored(d.savedAt || 'earlier');
       }
     }).finally(() => { draftReady.current = true; });
@@ -258,11 +281,11 @@ export default function InstagramSlides() {
     if (!draftReady.current) return;
     const t = setTimeout(() => {
       if (!essay.trim() && !pieceTitle.trim()) { draftStore('del'); return; }
-      draftStore('put', { key: publishSlug || slugify(pieceTitle) || 'untitled', pieceTitle, essay, styles, insertedImages, publishDate, publishCategory,
+      draftStore('put', { key: storyId, storyId, baseText, pieceTitle, essay, styles, insertedImages, publishDate, publishCategory,
                           publishEngagement, publishSlug, storyFolder, savedAt: new Date().toLocaleString() });
     }, 800);
     return () => clearTimeout(t);
-  }, [pieceTitle, essay, styles, insertedImages, publishDate, publishCategory, publishEngagement, publishSlug, storyFolder]);
+  }, [storyId, baseText, pieceTitle, essay, styles, insertedImages, publishDate, publishCategory, publishEngagement, publishSlug, storyFolder]);
 
   // --- Archive ----------------------------------------------------------------
   const BRIDGE = 'http://127.0.0.1:4178';
@@ -285,8 +308,12 @@ export default function InstagramSlides() {
       setEssay(s.text);
       setSlides(s.text.split('///').map(x => x.trim()).filter(Boolean));
       setPublishDate(s.date && s.date >= '2024-12-01' ? s.date : new Date().toISOString().slice(0, 10));
-      setPublishCategory(''); setPublishEngagement(''); setPublishSlug(''); setPublishStatus('');
+      setPublishCategory(''); setPublishEngagement(''); setPublishStatus('');
       setStoryFolder(s.folder);
+      // Already published from this folder: keep that story's id and slug, so a publish updates it.
+      setStoryId(s.id || newStoryId());
+      setPublishSlug(s.id && s.publishedSlug ? s.publishedSlug : '');
+      setBaseText(s.text);
       setInsertedImages({});
       setPhotoSpot({});
       setPrepubIssues(null); setPosts(null); setDraftRestored('');
@@ -390,9 +417,11 @@ export default function InstagramSlides() {
     setPhotoSpot(prev => ({ ...prev, [photo.file]: '' }));
   };
 
-  // A story's identity (archive folder + published slug) belongs to that one story. Anything
-  // that starts a different story drops it, so a new piece never publishes as an old one.
+  // A story's identity (catalog id, archive folder, published slug) belongs to that one story.
+  // Anything that starts a different story drops it and mints a new id, so a new piece never
+  // publishes as an old one.
   const forgetStory = () => {
+    setStoryId(newStoryId()); setBaseText('');
     setStoryFolder(''); setPublishSlug(''); setArchiveStory(null);
     setPublishStatus(''); setPublishUrl(''); setImportStatus('');
   };
@@ -1417,6 +1446,7 @@ ${slideText}`;
     const c = styles.colors;
     const fm = [
       '---',
+      `id: ${storyId}`,
       `title: ${pieceTitle.trim()}`,
       ...(storyFolder ? [`folder: ${storyFolder}`] : []),
       `category: ${publishCategory.trim()}`,
@@ -1485,6 +1515,8 @@ ${slideText}`;
       setPublishEngagement(fm.engagement ? String(parseInt(fm.engagement, 10) || 0) : '');
       setPublishCategory(fm.category || '');
       setStoryFolder(fm.folder || ''); // keep it, or re-publishing would drop the archive link
+      setStoryId(fm.id || newStoryId()); // a story without one gets it written on re-publish
+      setBaseText(body);
       setArchiveStory(null);
 
       // Restore font + colors.
@@ -1537,7 +1569,7 @@ ${slideText}`;
       pages.forEach((p, i) => { if (i > 0) pdf.addPage([1080, 1080]); pdf.addImage(p, /^data:image\/png/.test(p) ? 'PNG' : 'JPEG', 0, 0, 1080, 1080); });
       const r = await fetch(`${BRIDGE}/handoff`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug, title: pieceTitle.trim(), date: publishDate, category: publishCategory.trim(),
+        body: JSON.stringify({ slug, id: storyId, title: pieceTitle.trim(), date: publishDate, category: publishCategory.trim(),
                                folder: storyFolder, url, pages, pdf: pdf.output('datauristring'), posts }),
       });
       const d = await r.json();
@@ -1550,6 +1582,12 @@ ${slideText}`;
     if (!publishCategory.trim()) { setPublishStatus('error: pick a Category first (so it lands in the right filter on the site)'); return; }
     if (!force) {
       const issues = prepublishChecks({ essay, pieceTitle, publishDate, publishCategory });
+      const linkedTo = publishSlug || storyFolder;
+      if (linkedTo && baseText && wordsKept(baseText, essay) < 0.35) {
+        issues.push(`This reads like a different story from the one loaded (“${linkedTo}”) — most of its words are gone. ` +
+          (publishSlug ? 'Publishing will replace that story. If this is a new piece, use “publish as a new story instead” below.'
+                       : 'It will be published as that archive story and take it out of the queue. If this is a new piece, use Start fresh first.'));
+      }
       if (issues.length) { setPrepubIssues(issues); return; }
     }
     setPrepubIssues(null);
@@ -1595,11 +1633,14 @@ ${slideText}`;
       const res = await fetch('/api/publish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passphrase: publishPass, essayMarkdown, slug: publishSlug || slugify(pieceTitle), title: pieceTitle.trim(), photos }),
+        body: JSON.stringify({ passphrase: publishPass, essayMarkdown, slug: publishSlug || slugify(pieceTitle), title: pieceTitle.trim(), photos,
+                               id: storyId, editing: publishSlug }),
       });
       const data = await res.json();
       if (data.success) {
         setPublishStatus('success');
+        setPublishSlug(data.slug); // from now on this story lives at that slug, even if the title changes
+        setBaseText(essay);
         setPublishUrl(data.url);
         if (storyFolder) setTimeout(fetchArchiveQueue, 1500);
         handOff(data.url, publishSlug || slugify(pieceTitle));
@@ -2488,7 +2529,7 @@ ${slideText}`;
               <p className="text-sm mb-4" style={{ color: '#8a8880' }}>
                 Publishes this piece (text, colors, font, and inserted photos) to davebalter.com.
                 Uses the <span className="font-medium">Piece Title</span> above for the title and URL.
-                {publishSlug && <span className="block mt-1 text-amber-600">Editing <span className="font-medium">{publishSlug}</span> — publishing will update that story (same URL).{' '}<button onClick={() => { setPublishSlug(''); setStoryFolder(''); }} className="underline">publish as a new story instead</button></span>}
+                {publishSlug && <span className="block mt-1 text-amber-600">Editing <span className="font-medium">{publishSlug}</span> — publishing will update that story (same URL).{' '}<button onClick={() => { setPublishSlug(''); setStoryId(newStoryId()); setBaseText(''); }} className="underline">publish as a new story instead</button></span>}
               </p>
               <div className="flex flex-wrap items-end gap-4 mb-4">
                 <div>

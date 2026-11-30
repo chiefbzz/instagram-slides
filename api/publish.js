@@ -23,7 +23,9 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'Server not configured (missing env vars)' });
   }
 
-  const { passphrase: given, essayMarkdown, slug: rawSlug, title, photos } = req.body || {};
+  // id = the story's permanent catalog id (also in the essay.md frontmatter);
+  // editing = the slug the creator has this story linked to (imported or published before).
+  const { passphrase: given, essayMarkdown, slug: rawSlug, title, photos, id, editing } = req.body || {};
 
   // --- auth gate ---
   if (!given || given !== passphrase) {
@@ -35,6 +37,9 @@ export default async function handler(req, res) {
 
   const slug = slugify(rawSlug || title);
   if (!slug) return res.status(400).json({ error: 'Could not derive a slug from the title' });
+  if (!/^[a-z0-9]{6,16}$/.test(id || '')) {
+    return res.status(400).json({ error: 'This page is out of date (no story id) — reload the slide creator and publish again.' });
+  }
 
   const gh = (path, init = {}) => fetch(`${GH}${path}`, {
     ...init,
@@ -47,6 +52,23 @@ export default async function handler(req, res) {
   });
 
   try {
+    // 0. guard: the slug must be free, or already belong to this story. A different story's
+    // essay.md (different id), or one this story was never linked to, is never overwritten.
+    const curRes = await gh(`/repos/${OWNER}/${REPO}/contents/public/essays/${slug}/essay.md?ref=${BRANCH}`);
+    if (curRes.ok) {
+      const cur = Buffer.from((await curRes.json()).content || '', 'base64').toString('utf8');
+      const field = (k) => ((cur.match(/^---\s*\n([\s\S]*?)\n---/) || [])[1] || '')
+        .split('\n').map(l => l.match(new RegExp(`^${k}:\\s*(.*)$`))).find(Boolean)?.[1]?.trim() || '';
+      const curId = field('id');
+      const curTitle = field('title') || slug;
+      if (curId ? curId !== id : editing !== slug) {
+        return res.status(409).json({ error: `davebalter.com/${slug} is already a different story (“${curTitle}”${curId ? `, id ${curId}` : ''}), so it wasn't overwritten. ` +
+          'Change the title to publish this as its own story, or load that story under “Edit an existing story” to update it.' });
+      }
+    } else if (curRes.status !== 404) {
+      return res.status(502).json({ error: 'Could not check whether that story already exists', details: await curRes.text() });
+    }
+
     // 1. base ref + tree
     const refRes = await gh(`/repos/${OWNER}/${REPO}/git/ref/heads/${BRANCH}`);
     if (!refRes.ok) return res.status(502).json({ error: 'Could not read repo ref', details: await refRes.text() });
