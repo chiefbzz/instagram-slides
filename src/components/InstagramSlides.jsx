@@ -390,11 +390,17 @@ export default function InstagramSlides() {
     setPhotoSpot(prev => ({ ...prev, [photo.file]: '' }));
   };
 
+  // A story's identity (archive folder + published slug) belongs to that one story. Anything
+  // that starts a different story drops it, so a new piece never publishes as an old one.
+  const forgetStory = () => {
+    setStoryFolder(''); setPublishSlug(''); setArchiveStory(null);
+    setPublishStatus(''); setPublishUrl(''); setImportStatus('');
+  };
   const startFresh = () => {
-    setStoryFolder(''); setArchiveStory(null);
+    forgetStory();
     draftStore('del');
     setPieceTitle(''); setEssay(''); setSlides([]); setInsertedImages({});
-    setPublishCategory(''); setPublishEngagement(''); setPublishSlug(''); setPublishStatus('');
+    setPublishCategory(''); setPublishEngagement('');
     setPrepubIssues(null); setPosts(null); setDraftRestored('');
   };
   const canvasRef = useRef(null);
@@ -784,6 +790,7 @@ ${slideText}`;
   };
 
   const loadExample = () => {
+    forgetStory();
     setEssay(SAMPLE_ESSAY);
     setPieceTitle('The Sport of Everyday Life');
     setSlides(SAMPLE_ESSAY.split('///').map(slide => slide.trim()).filter(slide => slide.length > 0));
@@ -1912,7 +1919,15 @@ ${slideText}`;
         ) : (
           <Textarea
             value={essay}
-            onChange={e => setEssay(e.target.value)}
+            onChange={e => {
+              // Emptying the box, or pasting over all of it, starts a different story.
+              if (!e.target.value.trim() && essay.trim()) forgetStory();
+              setEssay(e.target.value);
+            }}
+            onPaste={e => {
+              const t = e.target;
+              if (t.value.trim() && t.selectionStart === 0 && t.selectionEnd === t.value.length) forgetStory();
+            }}
             className="w-full h-80 mb-4"
             placeholder="Paste your essay here. Use /// to separate slides. Use - for bullets. Use > to indent a line (>> for deeper). Font formatting: *italic*, **bold**, ~strikethrough~, {s} small, {l} large, {x} extra large, {#hexcolor}text{/} for color. Add ^^^ line for extra spacing."
           />
