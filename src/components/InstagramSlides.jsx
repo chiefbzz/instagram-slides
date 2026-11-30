@@ -1065,6 +1065,10 @@ ${slideText}`;
       } else if (trimmedLine.startsWith('-')) {
         fontSize = styles.fontSize.bullet;
         xPos = 110 + indentOffset;
+        // Set colour and size first: on a slide's first line the context still holds the
+        // background gradient, which drew the bullet invisibly.
+        ctx.fillStyle = slideColors.text;
+        ctx.font = `${fontSize * parseFloat(scale)}px ${styles.fontFamily}`;
         ctx.fillText('•', 80 + indentOffset, currentY);
       } else {
         fontSize = styles.fontSize.normal;
